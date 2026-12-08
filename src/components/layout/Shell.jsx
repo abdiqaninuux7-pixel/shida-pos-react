@@ -4,8 +4,24 @@ import { useSession } from '../../context/SessionContext';
 import { useToast } from '../../lib/toast';
 import { playBeep } from '../../lib/sound';
 import { supabase } from '../../lib/supabase';
+import { setLanguage } from '../../lib/i18n';
+import { WhatsAppProvider } from '../../lib/whatsapp';
+import CalculatorModal from '../tools/CalculatorModal';
+import ChangePasswordModal from '../tools/ChangePasswordModal';
 import PosPage from '../../pages/pos/PosPage';
-import ComingSoon from '../../pages/ComingSoon';
+import DashboardPage from '../../pages/dashboard/DashboardPage';
+import InventoryPage from '../../pages/inventory/InventoryPage';
+import TransfersPage from '../../pages/transfers/TransfersPage';
+import PurchasesPage from '../../pages/purchases/PurchasesPage';
+import SalesPage from '../../pages/sales/SalesPage';
+import ClosedShiftsPage from '../../pages/shifts/ClosedShiftsPage';
+import CustomersPage from '../../pages/customers/CustomersPage';
+import DebtsPage from '../../pages/debts/DebtsPage';
+import ExpensesPage from '../../pages/expenses/ExpensesPage';
+import ReportsPage from '../../pages/reports/ReportsPage';
+import AccountingPage from '../../pages/accounting/AccountingPage';
+import SuperadminPage from '../../pages/superadmin/SuperadminPage';
+import WhatsappSettingsPage from '../../pages/whatsapp/WhatsappSettingsPage';
 
 export const TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: 'fa-chart-line', module: 'dashboard' },
@@ -26,16 +42,33 @@ export const ADMIN_TABS = [
   { key: 'whatsapp-settings', label: 'WhatsApp', icon: 'fa-brands fa-whatsapp', onlyFor: ['SuperAdmin'] },
 ];
 
-const PAGES = { pos: PosPage };
+const PAGES = {
+  dashboard: DashboardPage, pos: PosPage, inventory: InventoryPage, transfers: TransfersPage, purchases: PurchasesPage,
+  sales: SalesPage, 'closed-shifts': ClosedShiftsPage, customers: CustomersPage, debts: DebtsPage, expenses: ExpensesPage,
+  reports: ReportsPage, accounting: AccountingPage, superadmin: SuperadminPage, 'whatsapp-settings': WhatsappSettingsPage,
+};
 
 export default function Shell() {
-  const { user, branch, branches, switchBranch, canManage, updateRate, toggleTheme, theme, logout } = useSession();
+  const { user, branch, branches, switchBranch, canManage, updateRate, toggleTheme, theme, logout, support } = useSession();
   const toast = useToast();
   const [tab, setTab] = useState('pos');
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [perms, setPerms] = useState(null);
   const [rateDraft, setRateDraft] = useState('');
+  const [tool, setTool] = useState(null); // 'calc' | 'pass'
+  const [lang, setLang] = useState('en');
+
+  // Language preference is stored with the user's other UI preferences.
+  useEffect(() => {
+    supabase.from('shida_user_preferences').select('language').eq('user_id', user.id).maybeSingle()
+      .then(({ data }) => { if (data?.language === 'so') setLang('so'); });
+  }, [user.id]);
+  useEffect(() => { setLanguage(lang); }, [lang]);
+  function changeLang(next) {
+    setLang(next);
+    supabase.from('shida_user_preferences').upsert({ user_id: user.id, business_id: user.business_id || null, language: next, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }).then(() => {});
+  }
 
   useEffect(() => { document.body.classList.toggle('sidebar-collapsed', collapsed); }, [collapsed]);
   useEffect(() => { document.body.classList.toggle('sidebar-mobile-open', mobileOpen); }, [mobileOpen]);
@@ -44,8 +77,14 @@ export default function Shell() {
   useEffect(() => {
     let alive = true;
     if (!user || user.role === 'SuperAdmin') { setPerms(null); return undefined; }
-    supabase.from('user_branch_permissions').select('permissions').eq('user_id', user.id).eq('branch_id', user.branch_id).maybeSingle()
-      .then(({ data }) => { if (alive) setPerms(data?.permissions || null); });
+    supabase.from('user_branch_permissions').select('business_id,branch_id,permissions').eq('user_id', user.id)
+      .then(({ data }) => {
+        if (!alive) return;
+        const rows = (data || []).filter((x) => x.business_id === user.business_id);
+        const match = rows.find((x) => x.branch_id === user.branch_id);
+        // Same rule as the original: no rows = legacy role access; rows but none for this branch = no module access.
+        setPerms(match ? (match.permissions || {}) : rows.length ? {} : null);
+      });
     return () => { alive = false; };
   }, [user]);
 
@@ -60,7 +99,13 @@ export default function Shell() {
     return perms.all === true || perms[t.module]?.all === true || perms[t.module]?.view === true;
   };
 
-  function go(key) { setTab(key); setMobileOpen(false); playBeep('tab'); }
+  function go(key) {
+    const t = [...TABS, ...ADMIN_TABS].find((x) => x.key === key);
+    if (t && !allowed(t)) { toast('Access denied: this module is not assigned to your account.', 'error'); return; }
+    setTab(key); setMobileOpen(false); playBeep('tab');
+  }
+  // If the current tab becomes unavailable (branch/permission change), fall back to POS.
+  useEffect(() => { const t = [...TABS, ...ADMIN_TABS].find((x) => x.key === tab); if (t && !allowed(t)) setTab('pos'); }); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveRate() {
     if (rateDraft === rateValue) return;
@@ -68,9 +113,7 @@ export default function Shell() {
     catch (e) { setRateDraft(rateValue); toast(e.message || 'Could not save exchange rate.', 'error'); }
   }
 
-  const Page = PAGES[tab];
-  const all = [...TABS, ...ADMIN_TABS];
-  const current = all.find((t) => t.key === tab);
+  const Page = PAGES[tab] || PosPage;
 
   const navBtn = (t) => (
     <button key={t.key} onClick={() => go(t.key)} className={`tab-button sidebar-nav-btn ${tab === t.key ? 'bg-gold-500 text-black shadow-md' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
@@ -80,7 +123,7 @@ export default function Shell() {
   );
 
   return (
-    <>
+    <WhatsAppProvider>
       <div id="mobile-sidebar-overlay" onClick={() => setMobileOpen(false)}></div>
       <aside id="app-sidebar" aria-label="Main navigation">
         <div className="sidebar-brand">
@@ -125,19 +168,28 @@ export default function Shell() {
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
             </div>
+            <div className="language-switch" role="group" aria-label="System language">
+              <button type="button" id="lang-en-btn" className={lang === 'en' ? 'active' : ''} onClick={() => changeLang('en')}>EN</button>
+              <button type="button" id="lang-so-btn" className={lang === 'so' ? 'active' : ''} onClick={() => changeLang('so')}>SO</button>
+            </div>
+            <button type="button" onClick={() => setTool('calc')} className="hidden sm:flex bg-dark-850 hover:bg-white/10 text-gold-400 px-3 py-1.5 rounded-lg text-xs border border-gold-500/30 transition items-center gap-1.5 cursor-pointer" title="Open Calculator"><i className="fa-solid fa-calculator"></i></button>
             <button onClick={toggleTheme} className="bg-dark-850 hover:bg-white/10 text-gold-400 px-3 py-1.5 rounded-lg text-xs border border-white/10 transition cursor-pointer" title="Toggle Light/Dark Theme"><i className={theme === 'light' ? 'fa-solid fa-moon' : 'fa-solid fa-sun'}></i></button>
             <div className="bg-dark-850 px-2.5 py-1.5 rounded-xl border border-white/10 flex items-center gap-2 text-xs">
               <span className="text-slate-400 text-[10px] whitespace-nowrap">{rateIsGbp ? 'RATE (£1 =):' : 'RATE ($1 =):'}</span>
               <input type="number" value={rateDraft} disabled={!canManage} step={rateIsGbp ? '0.0001' : '1'} onChange={(e) => setRateDraft(e.target.value)} onBlur={saveRate} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="w-20 bg-dark-950 border border-white/10 rounded px-1.5 py-0.5 text-gold-400 font-bold text-right font-mono" title={canManage ? 'Admin can change this branch exchange rate' : 'Exchange rate is controlled by Admin'} />
               <span className="text-slate-400 text-[10px]">{rateIsGbp ? 'USD' : 'SLSH'}</span>
             </div>
+            <button onClick={() => setTool('pass')} id="btn-change-pass" className="bg-dark-850 hover:bg-white/10 text-slate-300 px-3 py-1.5 rounded-lg text-xs border border-white/10 transition cursor-pointer" title="Change Password"><i className="fa-solid fa-key"></i></button>
             <button onClick={() => logout().then(() => toast('Logged out.', 'success'))} className="bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 px-3 py-1.5 rounded-lg text-xs border border-rose-500/30 transition cursor-pointer" title="Logout"><i className="fa-solid fa-right-from-bracket"></i></button>
           </div>
         </header>
         <main className="flex-1 p-3 sm:p-5 max-w-[1650px] w-full mx-auto pb-20 xl:pb-6">
-          {Page ? <Page key={`${tab}-${user.branch_id}`} /> : <ComingSoon title={current?.label || tab} />}
+          {support && <div className="mb-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200"><i className="fa-solid fa-user-shield mr-1"></i>Super Admin Support Access (read-only). End it from Super Admin → Support.</div>}
+          <Page key={`${tab}-${user.business_id}-${user.branch_id}`} goTo={go} />
         </main>
       </div>
-    </>
+      {tool === 'calc' && <CalculatorModal onClose={() => setTool(null)} />}
+      {tool === 'pass' && <ChangePasswordModal email={user.email} onClose={() => setTool(null)} />}
+    </WhatsAppProvider>
   );
 }

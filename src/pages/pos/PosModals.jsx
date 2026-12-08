@@ -1,11 +1,12 @@
 // Modals used by the POS page. Same classes/ids as the original markup so the design and print CSS are unchanged.
 import { useEffect, useMemo, useState } from 'react';
-import { supabase, must } from '../../lib/supabase';
+import { supabase } from '../../lib/supabase';
 import { currencySymbol, discountLabel, formatMoney, paymentMethods, rateToUSD } from '../../lib/money';
 import { useToast } from '../../lib/toast';
 import { playBeep } from '../../lib/sound';
 import { useProductImage } from './usePosData';
 import { closeShift, loadShiftReport } from './shiftReport';
+import { saleMessage, useWhatsApp } from '../../lib/whatsapp';
 
 function Overlay({ id, onClose, children, z = 'z-50' }) {
   useEffect(() => {
@@ -165,14 +166,15 @@ function useBusinessLogo(businessId) {
   return url;
 }
 
-export function ReceiptModal({ docType, sale, businessId, onClose }) {
+export function ReceiptModal({ docType, sale, businessId, autoPrint = false, onClose }) {
   const logo = useBusinessLogo(businessId);
   const c = sale.currency || 'USD';
   const subtotal = (sale.items || []).reduce((s, i) => s + Number(i.price || 0) * Number(i.qty || 1), 0);
   const isDebt = docType === 'Debt' || docType === 'Invoice';
   const paid = docType === 'Quotation' || isDebt ? 0 : Number(sale.total || 0);
   const toast = useToast();
-  useEffect(() => { if (docType === 'Quotation') { const t = setTimeout(() => window.print(), 300); return () => clearTimeout(t); } return undefined; }, [docType]);
+  useEffect(() => { if (autoPrint) { const t = setTimeout(() => window.print(), 300); return () => clearTimeout(t); } return undefined; }, [autoPrint]);
+  const wa = useWhatsApp();
   const copyId = () => navigator.clipboard?.writeText(String(sale.invoiceNumber || sale.id)).then(() => toast('Receipt number copied.', 'success')).catch(() => {});
 
   return (
@@ -212,6 +214,7 @@ export function ReceiptModal({ docType, sale, businessId, onClose }) {
         <div className="text-center pt-4 text-[10px] text-slate-500">Thank you for shopping with Shida!</div>
         <div className="mt-4 flex gap-2 no-print">
           <button onClick={() => window.print()} className="flex-1 bg-gold-600 text-black font-bold py-2 rounded-xl text-xs cursor-pointer">Print</button>
+          {wa && <button onClick={() => wa.share(sale.phone, saleMessage({ ...sale, method: docType === 'Quotation' ? 'Quotation' : sale.method }, wa.branchName), `Send ${docType === 'Quotation' ? 'Quotation' : 'Receipt'} via WhatsApp`)} className="px-3 py-2 bg-emerald-600 text-white font-bold rounded-xl text-xs cursor-pointer" title="Send via WhatsApp"><i className="fa-brands fa-whatsapp"></i></button>}
           <button onClick={onClose} className="px-4 py-2 bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer">Close</button>
         </div>
       </div>
@@ -228,6 +231,14 @@ export function ShiftModal({ user, branch, shift, canClose, onClose, onClosed })
   const [closing, setClosing] = useState(false);
   const base = branch?.base_currency || 'USD';
   const baseRate = rateToUSD(branch, base);
+  // Hargeisa: always show the seven mobile-money buckets, including zeros (same as the original register).
+  const payCards = useMemo(() => {
+    if (!report) return [];
+    if (branch?.code !== 'HGE') return report.payments;
+    const fixed = ['ZAAD USD', 'ZAAD SLSH', 'EDAHAB USD', 'EDAHAB SLSH', 'SUCAAD PHONE USD', 'SUCAAD PHONE SLSH', 'SUCAAD WALLET USD'];
+    const extra = report.payments.filter((p) => !fixed.includes(p.label));
+    return [...fixed.map((label) => report.payments.find((p) => p.label === label) || { label, native: 0, currency: label.endsWith('SLSH') ? 'SLSH' : 'USD' }), ...extra];
+  }, [report, branch]);
 
   useEffect(() => {
     let alive = true;
@@ -267,8 +278,8 @@ export function ShiftModal({ user, branch, shift, canClose, onClose, onClosed })
             {report.returnsUsd > 0 && <p className="text-[11px] text-rose-300">Returns deducted: {formatMoney(report.returnsUsd / baseRate, base)}</p>}
             <div>
               <h4 className="text-[11px] font-bold text-slate-300 mb-1.5">Payments</h4>
-              {!report.payments.length ? <p className="text-[11px] text-slate-500">No payments yet.</p> : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{report.payments.map((p) => (
+              {!payCards.length ? <p className="text-[11px] text-slate-500">No payments yet.</p> : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{payCards.map((p) => (
                   <div key={p.label} className="bg-dark-950 p-2.5 rounded-xl border border-white/5"><span className="text-[10px] text-slate-400">{p.label}</span><div className="text-sm font-bold text-amber-300 font-mono">{formatMoney(p.native, p.currency)}</div></div>
                 ))}</div>
               )}

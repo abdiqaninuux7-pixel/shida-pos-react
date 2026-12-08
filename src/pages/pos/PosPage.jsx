@@ -1,5 +1,5 @@
 // POS / Sales — full React. Catalog, shared branch shift, cart, checkout, debt sales, quotations and receipts.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSession } from '../../context/SessionContext';
 import { useToast } from '../../lib/toast';
 import { playBeep } from '../../lib/sound';
@@ -57,6 +57,21 @@ export default function PosPage() {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [openingShift, setOpeningShift] = useState(false);
+  const [known, setKnown] = useState([]);
+
+  // Saved customers (from recent sales) power name autocomplete + phone autofill.
+  useEffect(() => {
+    supabase.from('sales').select('customer_name,phone').eq('business_id', user.business_id).eq('branch_id', user.branch_id).neq('method', 'Quotation').order('created_at', { ascending: false }).limit(500)
+      .then(({ data }) => {
+        const m = new Map();
+        (data || []).forEach((r) => { const n = String(r.customer_name || '').trim(); if (n && !/^walk-in/i.test(n) && !m.has(n.toLowerCase())) m.set(n.toLowerCase(), { name: n, phone: r.phone && r.phone !== '-' ? r.phone : '' }); });
+        setKnown([...m.values()]);
+      });
+  }, [user.business_id, user.branch_id]);
+  function setCustomerName(name) {
+    const hit = known.find((k) => k.name.toLowerCase() === name.trim().toLowerCase());
+    setCustomer((c) => ({ name, phone: hit?.phone && !c.phone ? hit.phone : c.phone }));
+  }
 
   const chips = useMemo(() => ['All', ...new Set([...categories.map((c) => c.name), ...products.map((p) => p.category)].filter(Boolean))], [categories, products]);
   const filtered = useMemo(() => {
@@ -241,7 +256,8 @@ export default function PosPage() {
             </div>
             <div className="p-3 bg-dark-950/60 border-b border-white/5 space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
-                <input type="text" value={customer.name} onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))} placeholder="Customer Name" className="bg-dark-850 border border-white/10 rounded-xl px-3 py-2" />
+                <input type="text" list="shida-customer-options" value={customer.name} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer Name" className="bg-dark-850 border border-white/10 rounded-xl px-3 py-2" />
+                <datalist id="shida-customer-options">{known.map((k) => <option key={k.name} value={k.name} label={k.phone || 'Saved customer'} />)}</datalist>
                 <input type="text" value={customer.phone} onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))} placeholder="Phone Number" className="bg-dark-850 border border-white/10 rounded-xl px-3 py-2" />
               </div>
             </div>
@@ -303,7 +319,7 @@ export default function PosPage() {
       {picker && <VariantPickerModal product={picker} onClose={() => setPicker(null)} onPick={(v) => addItem(picker, v)} />}
       {payOpen && <PaymentModal branch={branch} currency={cur} total={total} busy={busy} onClose={() => setPayOpen(false)} onConfirm={(rows) => persistSale('Receipt', rows)} />}
       {debtOpen && <DebtConfirmModal customer={customer.name} total={formatMoney(total, cur)} busy={busy} onClose={() => setDebtOpen(false)} onConfirm={() => persistSale('Debt', []).catch(() => {})} />}
-      {receipt && <ReceiptModal docType={receipt.docType} sale={receipt.sale} businessId={user.business_id} onClose={() => setReceipt(null)} />}
+      {receipt && <ReceiptModal docType={receipt.docType} sale={receipt.sale} businessId={user.business_id} autoPrint={receipt.docType === 'Quotation'} onClose={() => setReceipt(null)} />}
       {shiftOpen && activeShift && <ShiftModal user={user} branch={branch} shift={activeShift} canClose={canManage} onClose={() => setShiftOpen(false)} onClosed={() => { setShiftOpen(false); setActiveShift(null); }} />}
     </section>
   );

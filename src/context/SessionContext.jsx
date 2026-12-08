@@ -72,11 +72,32 @@ export function SessionProvider({ children }) {
   }, [loadBranches, loadShift]);
 
   const logout = useCallback(async () => {
+    setSupport(null);
     await supabase.auth.signOut().catch(() => {});
     setUser(null); setBranches([]); setActiveShift(null);
   }, []);
 
   const canManage = user?.role === 'Admin' || user?.role === 'SuperAdmin';
+
+  // Super Admin audited support access: view another business read-only (database blocks tenant writes).
+  const [support, setSupport] = useState(null); // { session, original }
+  const enterSupport = useCallback(async (session) => {
+    const u = userRef.current; if (!u || u.role !== 'SuperAdmin') return;
+    const next = { ...u, business_id: session.business_id, branch_id: null };
+    const rows = await loadBranches(next);
+    next.branch_id = rows.find((b) => b.is_active !== false)?.id || rows[0].id;
+    await loadShift(next);
+    setSupport({ session, original: support?.original || u });
+    setUser(next);
+  }, [loadBranches, loadShift, support]);
+  const exitSupport = useCallback(async () => {
+    if (!support) return;
+    const orig = support.original;
+    setSupport(null);
+    await loadBranches(orig).catch(() => setBranches([]));
+    await loadShift(orig).catch(() => {});
+    setUser(orig);
+  }, [support, loadBranches, loadShift]);
 
   const switchBranch = useCallback(async (branchId) => {
     const u = userRef.current;
@@ -118,7 +139,7 @@ export function SessionProvider({ children }) {
     return () => { supabase.removeChannel(ch); };
   }, [user?.branch_id, loadShift]);
 
-  const value = { ready, user, branches, branch, activeShift, setActiveShift, loadShift, theme, toggleTheme, login, logout, switchBranch, refreshBranches, updateRate, canManage };
+  const value = { ready, user, branches, branch, activeShift, setActiveShift, loadShift, theme, toggleTheme, login, logout, switchBranch, refreshBranches, updateRate, canManage, support, enterSupport, exitSupport };
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }
 

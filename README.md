@@ -21,38 +21,28 @@ Furayaasha Supabase-ka asalka ah waxay ku jiraan `src/config/supabase.js`, sidaa
 
 Haddii aad rabto project kale, nuqul ka samee `.env.example` oo u bixi `.env`, kadibna ku qor `VITE_SUPABASE_URL` iyo `VITE_SUPABASE_PUBLISHABLE_KEY`. `.env` ayaa ka horreeya `supabase.js`. Marka aad beddesho, dib u kici `npm run dev`.
 
-## Qaab-dhismeedka
+## Qaab-dhismeedka (React buuxa)
+
+App-ku hadda waa React buuxa: bog kasta wuxuu isticmaalaa `useState`, `useEffect` iyo context. Koodkii hore ee `public/legacy/` waa laga saaray. Database-ka, RPC-yada iyo RLS-ka Supabase waa sidoodii, wax lagama beddelin.
 
 ```
 src/
-  App.jsx                    # Root: wuxuu soo bandhigayaa layout-ka oo dhan
-  main.jsx                   # React entry (Font Awesome, Tailwind, CSS)
-  pages/                     # 14 bog: Dashboard, POS, Inventory, Transfers, Purchases,
-                             #   Sales, ClosedShifts, Customers, Debts, Expenses,
-                             #   Reports, Accounting, Superadmin, WhatsappSettings
+  main.jsx                  # React entry (StrictMode, Font Awesome, Tailwind, CSS)
+  App.jsx                   # ToastProvider → SessionProvider → Login ama Shell
+  context/SessionContext.jsx # Login, user, branches, branch-ka firfircoon, shift-ka, theme, Support Access
+  lib/                      # supabase, money (lacagaha/sicirka), toast, sound, print, salesData,
+                            #   productImages, whatsapp, i18n (EN/SO)
   components/
-    auth/LoginScreen.jsx
-    layout/                  # Sidebar, AppHeader, AppMain, MobileSidebarOverlay
-    modals/                  # 23 modal (Receipt, Cashtype, Register, AddProduct, ...)
-    overlays/                # Toasts, customer detail, logo input
+    auth/Login.jsx
+    layout/Shell.jsx        # Sidebar + header + bogga firfircoon (ogolaanshaha user-ka)
+    tools/                  # Calculator, Change Password
+    ui/                     # Modal, ConfirmModal, ChartCanvas (Chart.js)
+  pages/
+    pos/                    # Iibka: cart, lacag-bixin, dayn, quotation, rasiid, shift
+    dashboard/ inventory/ transfers/ purchases/ sales/ shifts/ customers/
+    debts/ expenses/ reports/ accounting/ superadmin/ whatsapp/
   styles/
-    tailwind.css             # Tailwind (theme-ka asalka: gold, dark, Cinzel, Plus Jakarta Sans)
-    legacy.css               # Dhammaan 29-kii <style> ee asalka, isla siday u kala horreeyeen
-  legacy/
-    loader.js                # Wuxuu kiciyaa logic-ga asalka ah marka React-ku mount noqdo
-    manifest.json            # Kala horreynta faylasha legacy
-public/legacy/               # 27 faylka JavaScript ee asalka (iibka, deymaha, Supabase RPC, ...)
+    tailwind.css            # Tailwind (gold, dark, Cinzel, Plus Jakarta Sans)
+    legacy.css              # CSS-kii asalka (naqshadda iyo print-ka) oo aan isbeddelin
+public/fallbacks/           # Sawirada default-ka ah ee alaabta aan sawir lahayn
 ```
-
-## Sida uu u shaqeeyo
-
-- **React** ayaa soo bandhiga muuqaalka oo dhan (JSX). Wuxuu la mid yahay HTML-kii asalka 100%: 4,367 element/attribute/qoraal ayaa la barbardhigay, farqina lama helin.
-- **Logic-ga ganacsiga** (login, checkout, deymaha, stock transfers, SuperAdmin, WhatsApp, accounting) waa koodkii asalka ahaa oo aan isbeddelin, kuna jira `public/legacy/`. `src/legacy/loader.js` ayaa u kala horreysiiya sidii faylka asalka.
-- Event-yada sida `onclick="..."` waxaa JSX-ka loogu kaydiyay `data-legacy-onclick`. Loader-ka ayaa u celiya event native ah si dhaqankoodu u ahaado sidii hore. Tusaale: `onchange` ma shaqeeyo xaraf kasta oo la qoro.
-- Supabase iyo Chart.js waxay hadda ka yimaadaan npm, CDN ma aha.
-
-## Talaabada xigta: React state buuxa
-
-Bog walba si gooni ah ayaa loogu beddeli karaa React state/hooks (`useState`, `useEffect`, context) adigoon kuwa kale taaban. Waxaa lagu talinayaa in laga bilaabo **POS** (cart + checkout), kadib Inventory, Sales iyo Debts. Marka bog la beddelo, howlaha legacy ee bogaas waa laga saarayaa `public/legacy/`.
-
-> Fiiro gaar ah: ha ku darin `<StrictMode>` `main.jsx`. Wuxuu laba jeer kicinayaa logic-ga legacy, taasina waxay keenaysaa khaladaad.
